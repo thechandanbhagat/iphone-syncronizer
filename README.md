@@ -60,6 +60,28 @@ iPhones enumerate their content **lazily and asynchronously** over USB. Rather t
 3. Browse folders or pick the root to see everything; use the filter to narrow by type.
 4. Select the files you want, choose a destination folder, and start the sync.
 
+## Troubleshooting
+
+### "iPhoneSyncronizer is damaged" or "can't be opened because it is from an unidentified developer"
+
+The release DMG is **ad-hoc signed but not notarized** (it isn't built with a paid Apple Developer ID), so macOS Gatekeeper quarantines it on first launch. The app is fine — you just need to tell macOS to trust it. Pick either option:
+
+- **Right-click to open:** In Finder, right-click (or Control-click) **iPhoneSyncronizer.app** → **Open** → **Open** in the dialog. You only need to do this once.
+- **Remove the quarantine flag** from Terminal:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/iPhoneSyncronizer.app
+  ```
+
+If macOS still blocks it, open **System Settings → Privacy & Security**, scroll to the Security section, and click **Open Anyway** next to the iPhoneSyncronizer message.
+
+### "Device busy" or the device won't open
+
+Quit **Photos.app** and **Image Capture** before connecting — they can hold an exclusive session on the device and block access. Then unlock the iPhone and tap **Trust**.
+
+### Building from source instead
+
+If you'd rather not use the prebuilt DMG, you can [build and run it yourself](#building--running) — apps you build locally are signed with your own machine and won't trigger the Gatekeeper warning.
+
 ## License
 
 Released under the [MIT License](LICENSE).
