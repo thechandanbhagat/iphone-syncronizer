@@ -115,7 +115,11 @@ class DeviceManager: NSObject, ObservableObject {
         func ensureNode(for folder: ICCameraFolder) -> FolderNode {
             let key = ObjectIdentifier(folder)
             if let existing = nodeMap[key] { return existing }
-            let node = FolderNode(name: folder.name ?? "Folder", folder: folder)
+            let node = FolderNode(
+                name: folder.name ?? "Folder",
+                folder: folder,
+                path: folderPath(for: folder)
+            )
             nodeMap[key] = node
             return node
         }
@@ -147,7 +151,7 @@ class DeviceManager: NSObject, ObservableObject {
         var orphanRoot: FolderNode?
         func rootFolderNode() -> FolderNode {
             if let existing = orphanRoot { return existing }
-            let node = FolderNode(name: "Other")
+            let node = FolderNode(name: "Other", path: "Unfiled")
             orphanRoot = node
             return node
         }
@@ -156,7 +160,7 @@ class DeviceManager: NSObject, ObservableObject {
         for case let file as ICCameraFile in items {
             let key = ObjectIdentifier(file)
             guard seen.insert(key).inserted else { continue }
-            let mf = MediaFile(file: file, folder: file.parentFolder?.name ?? "")
+            let mf = MediaFile(file: file, folderPath: folderPath(for: file.parentFolder))
             fileMap[key] = mf
             if let parent = file.parentFolder, let parentNode = nodeMap[ObjectIdentifier(parent)] {
                 parentNode.files.append(mf)
@@ -171,6 +175,18 @@ class DeviceManager: NSObject, ObservableObject {
             rootNodes.append(orphanRoot)
         }
         return rootNodes
+    }
+
+    private func folderPath(for folder: ICCameraFolder?) -> String {
+        var names: [String] = []
+        var current = folder
+        while let node = current {
+            if let name = node.name, !name.isEmpty {
+                names.insert(name, at: 0)
+            }
+            current = node.parentFolder
+        }
+        return names.joined(separator: "/")
     }
 
     // Flatten a recursive ICCameraItem tree into a deduplicated list (folders + files).

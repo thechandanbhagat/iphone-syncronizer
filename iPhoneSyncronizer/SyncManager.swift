@@ -3,6 +3,28 @@ import ImageCaptureCore
 
 private let kMaxConcurrent = 4
 
+enum OutputOrganization: String, CaseIterable, Identifiable {
+    case typeAndFolder = "Type + Folder"
+    case typeOnly = "Type Only"
+    case originalFolders = "Original Folders"
+    case singleFolder = "Single Folder"
+
+    var id: String { rawValue }
+
+    var detail: String {
+        switch self {
+        case .typeAndFolder:
+            return "Separate iPhone photos, videos, and other files, then keep each iPhone folder."
+        case .typeOnly:
+            return "Separate iPhone photos, videos, and other files."
+        case .originalFolders:
+            return "Keep only the original iPhone folder tree."
+        case .singleFolder:
+            return "Copy everything directly into the chosen folder."
+        }
+    }
+}
+
 class SyncManager: NSObject, ObservableObject {
     @Published var isDownloading = false
     @Published var completedCount = 0
@@ -16,7 +38,14 @@ class SyncManager: NSObject, ObservableObject {
         totalCount > 0 ? Double(completedCount) / Double(totalCount) : 0
     }
 
-    private var pendingQueue: [(file: MediaFile, device: ICCameraDevice, outputURL: URL)] = []
+    private struct QueueItem {
+        let file: MediaFile
+        let device: ICCameraDevice
+        let outputURL: URL
+        let organization: OutputOrganization
+    }
+
+    private var pendingQueue: [QueueItem] = []
     private var activeCount = 0
 
     // ICCameraFile → MediaFile so we can mark the row done when the callback fires
@@ -30,12 +59,19 @@ class SyncManager: NSObject, ObservableObject {
 
     // MARK: - Public API
 
-    func start(files: [MediaFile], device: ICCameraDevice, outputURL: URL) {
+    func start(
+        files: [MediaFile],
+        device: ICCameraDevice,
+        outputURL: URL,
+        organization: OutputOrganization = .typeAndFolder
+    ) {
         // Deduplicate by ICCameraFile identity so we never queue the same file twice,
         // even if the caller somehow passed duplicates.
         var seenFiles = Set<ObjectIdentifier>()
         let unique = files.filter { seenFiles.insert(ObjectIdentifier($0.cameraFile)).inserted }
-        pendingQueue = unique.map { ($0, device, outputURL) }
+        pendingQueue = unique.map {
+            QueueItem(file: $0, device: device, outputURL: outputURL, organization: organization)
+        }
         totalCount = unique.count
         completedCount = 0
         skippedCount = 0
@@ -67,7 +103,25 @@ class SyncManager: NSObject, ObservableObject {
     private func pumpQueue() {
         while activeCount < kMaxConcurrent, !pendingQueue.isEmpty {
             let entry = pendingQueue.removeFirst()
-            let dest = entry.outputURL.appendingPathComponent(entry.file.name)
+            let destinationDirectory = destinationDirectory(
+                for: entry.file,
+                baseURL: entry.outputURL,
+                organization: entry.organization
+            )
+
+            do {
+                try FileManager.default.createDirectory(
+                    at: destinationDirectory,
+                    withIntermediateDirectories: true
+                )
+            } catch {
+                entry.file.downloadState = .failed(error.localizedDescription)
+                completedCount += 1
+                errorMessage = error.localizedDescription
+                continue
+            }
+
+            let dest = destinationDirectory.appendingPathComponent(entry.file.name)
 
             if FileManager.default.fileExists(atPath: dest.path) {
                 entry.file.downloadState = .completed
@@ -82,7 +136,7 @@ class SyncManager: NSObject, ObservableObject {
             currentFileNames = Array((currentFileNames + [entry.file.name]).suffix(kMaxConcurrent))
 
             let options: [ICDownloadOption: Any] = [
-                .downloadsDirectoryURL: entry.outputURL,
+                .downloadsDirectoryURL: destinationDirectory,
                 .saveAsFilename: entry.file.name,
                 .overwrite: false
             ]
@@ -99,6 +153,51 @@ class SyncManager: NSObject, ObservableObject {
         if activeCount == 0 && pendingQueue.isEmpty {
             finishSync()
         }
+    }
+
+    private func destinationDirectory(
+        for file: MediaFile,
+        baseURL: URL,
+        organization: OutputOrganization
+    ) -> URL {
+        switch organization {
+        case .typeAndFolder:
+            return appendFolderPath(
+                file.folderPath,
+                to: baseURL.appendingPathComponent(file.mediaCategory.outputFolderName)
+            )
+        case .typeOnly:
+            return baseURL.appendingPathComponent(file.mediaCategory.outputFolderName)
+        case .originalFolders:
+            return appendFolderPath(file.folderPath, to: baseURL)
+        case .singleFolder:
+            return baseURL
+        }
+    }
+
+    private func appendFolderPath(_ folderPath: String, to baseURL: URL) -> URL {
+        let components = sanitizedFolderComponents(from: folderPath)
+        guard !components.isEmpty else {
+            return baseURL.appendingPathComponent("Unfiled")
+        }
+        return components.reduce(baseURL) { partial, component in
+            partial.appendingPathComponent(component)
+        }
+    }
+
+    private func sanitizedFolderComponents(from folderPath: String) -> [String] {
+        folderPath
+            .split(separator: "/")
+            .map { sanitizedPathComponent(String($0)) }
+            .filter { !$0.isEmpty }
+    }
+
+    private func sanitizedPathComponent(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.components(separatedBy: CharacterSet(charactersIn: "/:"))
+        let sanitized = parts.filter { !$0.isEmpty }.joined(separator: "-")
+        if sanitized == "." || sanitized == ".." { return "Folder" }
+        return sanitized
     }
 
     private func finishSync() {

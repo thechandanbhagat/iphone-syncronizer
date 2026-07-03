@@ -28,6 +28,52 @@ enum MediaType: String, CaseIterable, Identifiable {
     }
 }
 
+enum MediaCategory: String, CaseIterable, Identifiable {
+    case photos = "iPhone Photos"
+    case videos = "iPhone Videos"
+    case other = "Other Files"
+
+    var id: String { rawValue }
+
+    var outputFolderName: String { rawValue }
+
+    var shortTitle: String {
+        switch self {
+        case .photos: return "Photos"
+        case .videos: return "Videos"
+        case .other: return "Other"
+        }
+    }
+
+    var sfSymbol: String {
+        switch self {
+        case .photos: return "photo.on.rectangle"
+        case .videos: return "film"
+        case .other: return "doc.on.doc"
+        }
+    }
+}
+
+struct MediaSummary {
+    let total: Int
+    let photos: Int
+    let videos: Int
+    let other: Int
+    let bytes: Int64
+
+    init(files: [MediaFile]) {
+        total = files.count
+        photos = files.filter { $0.mediaCategory == .photos }.count
+        videos = files.filter { $0.mediaCategory == .videos }.count
+        other = files.filter { $0.mediaCategory == .other }.count
+        bytes = files.reduce(0) { $0 + $1.fileSize }
+    }
+
+    var formattedSize: String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
 enum DownloadState {
     case pending
     case downloading(Double)
@@ -43,6 +89,7 @@ class MediaFile: ObservableObject, Identifiable {
     let modificationDate: Date?
     let mediaType: MediaType
     let folderName: String
+    let folderPath: String
 
     @Published var isSelected = false
     @Published var downloadState: DownloadState = .pending
@@ -51,13 +98,20 @@ class MediaFile: ObservableObject, Identifiable {
     // True when this video is the motion component of a Live Photo pair
     var isLivePhotoComponent = false
 
-    init(file: ICCameraFile, folder: String) {
+    init(file: ICCameraFile, folderPath: String) {
         self.cameraFile = file
         self.name = file.name ?? "Unknown"
         self.fileSize = Int64(file.fileSize)
         self.modificationDate = file.modificationDate
         self.mediaType = MediaType.detect(filename: file.name ?? "")
-        self.folderName = folder
+        self.folderPath = folderPath
+        self.folderName = (folderPath as NSString).lastPathComponent
+    }
+
+    var mediaCategory: MediaCategory {
+        if mediaType == .photo || isLivePhotoComponent { return .photos }
+        if mediaType == .video { return .videos }
+        return .other
     }
 
     var formattedSize: String {
