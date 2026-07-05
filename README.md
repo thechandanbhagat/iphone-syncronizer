@@ -8,9 +8,15 @@ A lightweight native macOS app for browsing and copying photos and videos off an
 
 - **Direct USB access** — reads media directly from the device's camera catalog; nothing is uploaded or synced through the cloud.
 - **Folder tree browsing** — navigate the device's `DCIM` structure, or select the root to see everything at once.
-- **Filter by type** — quickly switch between Photos, Videos, and Other.
+- **Library shortcuts** — jump straight to Camera Roll, All Media, iPhone Photos, iPhone Videos, or Other Files.
+- **iPhone folder shortcuts** — detected device folders such as `DCIM/100APPLE` are shown as direct sidebar entries, with the full tree still available below.
+- **Photos-style date browsing** — Camera Roll, iPhone Photos, and iPhone Videos open grouped by day, with folder and type grouping still available.
+- **Grouped browsing** — switch between Dates, original iPhone folders, or media types.
+- **Search and sort** — find files by name, folder, or type, then sort by date, name, size, or folder.
+- **Organized sync output** — by default, copied files are separated into `iPhone Photos`, `iPhone Videos`, and `Other Files`, while preserving the iPhone folder tree.
 - **Live Photo aware** — the paired `.MOV` motion clips are detected and excluded from the Videos filter so you don't get duplicates.
-- **Thumbnails & preview** — a three-column layout (devices/folders → file list → preview) with on-demand thumbnail loading.
+- **Thumbnails & preview** — a three-column layout with on-demand thumbnails and temporary local playback for selected videos.
+- **No duplicate Live Photos** — Live Photo motion sidecars are hidden from the main gallery, but are included when syncing their selected still photo.
 - **Concurrent downloads** — up to 4 files transfer in parallel, with live per-file progress and an overall transfer-speed readout.
 - **Skip-existing** — files already present in the destination folder are skipped instead of re-downloaded.
 - **Reliable item counts** — content enumeration is debounced and reconciled from multiple sources, so the catalog count converges on the true total instead of flickering with the device's lazy loading.
@@ -47,9 +53,9 @@ xcodebuild -project iPhoneSyncronizer.xcodeproj \
 | Component | Responsibility |
 | --- | --- |
 | `DeviceManager` | Discovers connected cameras via `ICDeviceBrowser`, opens a session, and builds the folder/file tree from the device's content catalog. |
-| `SyncManager` | Queues selected files and drives concurrent downloads through `ICCameraDevice`, tracking progress and transfer speed. |
-| `FolderNode` / `MediaFile` | Model types for the folder hierarchy and individual media items. |
-| `ContentView` | The SwiftUI three-column UI: device + folder sidebar, filterable file list, and preview pane. |
+| `SyncManager` | Queues selected files, creates the requested output folder structure, and drives concurrent downloads through `ICCameraDevice`, tracking progress and transfer speed. |
+| `FolderNode` / `MediaFile` | Model types for the folder hierarchy, original iPhone folder paths, media categories, and individual media items. |
+| `ContentView` | The SwiftUI three-column UI: device + smart-library sidebar, grouped/searchable file list, sync controls, and preview pane. |
 
 iPhones enumerate their content **lazily and asynchronously** over USB. Rather than snapshotting the catalog at a single moment (which yields inconsistent counts), `DeviceManager` debounces rebuilds until enumeration settles and reconciles the recursive content walk with the incremental item stream, so the final count is stable and complete.
 
@@ -57,8 +63,28 @@ iPhones enumerate their content **lazily and asynchronously** over USB. Rather t
 
 1. Connect and unlock your iPhone; tap **Trust** if asked.
 2. Select the device in the sidebar and wait for the catalog to load.
-3. Browse folders or pick the root to see everything; use the filter to narrow by type.
-4. Select the files you want, choose a destination folder, and start the sync.
+3. Start in Camera Roll, use the Browse shortcuts for All Media, iPhone Photos, iPhone Videos, or Other Files, or pick a specific iPhone folder from the sidebar.
+4. Camera Roll opens grouped by date; switch grouping between Dates, Folders, and Types, and use search or sort to narrow the list.
+5. Select the files you want, choose a destination folder, pick an organization mode, and start the sync.
+
+The default organization mode is **Type + Folder**. It creates a clean output layout like:
+
+```text
+Chosen Folder/
+  iPhone Photos/
+    DCIM/
+      100APPLE/
+  iPhone Videos/
+    DCIM/
+      100APPLE/
+  Other Files/
+    DCIM/
+      100APPLE/
+```
+
+Other modes are available from the sync bar: **Type Only**, **Original Folders**, and **Single Folder**.
+
+USB browsing uses the iPhone camera catalog exposed by ImageCaptureCore. Camera Roll and the device folders are available, but iOS may not expose every custom Photos album or album membership over USB.
 
 ## Troubleshooting
 
